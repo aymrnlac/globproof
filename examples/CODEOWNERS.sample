@@ -1,0 +1,14 @@
+# Default fallback owner
+* @core-eng
+
+# Documentation and payments ownership
+/docs/*.md @docs-team
+/services/payments/ @payments-team
+
+# Broad overrides added later in the file
+*.md @tech-writers
+/services/** @platform-eng
+
+# Still active rules
+*.sql @dba-team
+/infra/terraform/ @sre-team

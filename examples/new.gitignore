@@ -1,0 +1,10 @@
+# Build artifacts (fixed: match children so git descends into build/)
+build/*
+!build/release.manifest
+
+# Logs and backups
+*.log
+*.bak
+
+# OS noise
+.DS_Store

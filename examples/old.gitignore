@@ -1,0 +1,10 @@
+# Build artifacts (subtle trap: directory prune blocks negation below)
+/build/
+!build/release.manifest
+
+# Logs (subtle trap: debug.log is already covered by *.log)
+*.log
+debug.log
+
+# OS noise
+.DS_Store

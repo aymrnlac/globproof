@@ -1,0 +1,8 @@
+[package]
+name = "globproof"
+version = "0.1.0"
+edition = "2021"
+description = "Formal automata prover and counterexample witness synthesizer for .gitignore, .dockerignore, and CODEOWNERS"
+license = "MIT"
+
+[dependencies]
