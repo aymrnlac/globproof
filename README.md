@@ -4,6 +4,12 @@ Have you ever added a line to `.gitignore` or `CODEOWNERS`, assumed it worked, a
 
 `globproof` checks `.gitignore`, `.dockerignore`, and `CODEOWNERS` files for hidden traps like that. Instead of only testing files that happen to sit on your disk right now, it mathematically checks every possible file path and hands you a real example path that breaks.
 
+## Video walkthrough
+
+Watch the 48-second toolkit explainer (`globproof` appears at `0:18`):
+
+https://github.com/user-attachments/assets/3174f9c0-a9b6-4846-af2a-9958787c93bb
+
 ## Three real bugs it catches
 
 1. **A later rule wipes out an earlier team in `CODEOWNERS`.** Putting `*.md @tech-writers` at the bottom quietly overrides `/docs/*.md @docs-team` above it. GitHub won't warn you.
