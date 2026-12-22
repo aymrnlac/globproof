@@ -1,28 +1,27 @@
 # globproof
 
-Zero-dependency Rust CLI that formally checks `.gitignore`, `.dockerignore`, and `CODEOWNERS` files using finite automata and synthesizes the shortest concrete counterexample path for every hazard or behavioral difference.
+Have you ever added a line to `.gitignore` or `CODEOWNERS`, assumed it worked, and found out weeks later that another rule silently overruled it?
 
-Instead of sampling repository files, `globproof` compiles every glob rule into a minimized DFA over compressed byte equivalence classes and decides shadowing, unreachable `!negations`, redundancy, and cross-file equivalence over the entire infinite language of valid paths.
+`globproof` checks `.gitignore`, `.dockerignore`, and `CODEOWNERS` files for hidden traps like that. Instead of only testing files that happen to sit on your disk right now, it mathematically checks every possible file path and hands you a real example path that breaks.
 
-## Why
+## Three real bugs it catches
 
-Path-matching rules fail silently:
+1. **A later rule wipes out an earlier team in `CODEOWNERS`.** Putting `*.md @tech-writers` at the bottom quietly overrides `/docs/*.md @docs-team` above it. GitHub won't warn you.
+2. **A `!keep` rule in `.gitignore` that can never work.** Git doesn't look inside ignored folders, so `/build/` followed by `!build/release.manifest` still ignores the manifest file.
+3. **A "cleanup" edit that secretly changes behavior.** Comparing your old `.gitignore` against your new one with `globproof diff` proves whether they match the exact same paths, or prints the shortest path where they disagree.
 
-- In `CODEOWNERS`, a later broad rule (`*.md @tech-writers`) can completely shadow an earlier team rule (`/docs/*.md @docs-team`) with no warning.
-- In `.gitignore`, git never descends into an ignored directory, so `/build/` followed by `!build/release.manifest` silently leaves `build/release.manifest` ignored.
-- Refactoring a `.gitignore` or `CODEOWNERS` file without an equivalence proof can quietly invert behavior on edge-case paths (for example, unanchored `build/` vs root-anchored `build/*` diverge on `a/build/a`).
+## Quick start (step by step)
 
-## Usage
+You need [Rust (`cargo`)](https://rustup.rs/) installed. No external crates are downloaded.
 
-```bash
-cargo build --release
-```
-
-### Check a file for dead rules and unreachable negations
+1. Clone this repository and open a terminal inside it.
+2. Check the sample `CODEOWNERS` file:
 
 ```bash
 cargo run --quiet -- check examples/CODEOWNERS.sample
 ```
+
+Output:
 
 ```text
 globproof check: examples/CODEOWNERS.sample (codeowners, 7 rules)
@@ -37,6 +36,10 @@ globproof check: examples/CODEOWNERS.sample (codeowners, 7 rules)
 
 found 2 hazard(s) (2 shadowed, 0 unreachable_negation, 0 redundant)
 ```
+
+Read that like this: line 5 can *never* take effect because line 9 matches everything line 5 does, and `docs/.md` is a concrete example path showing why.
+
+3. Check the sample `.gitignore` file:
 
 ```bash
 cargo run --quiet -- check examples/old.gitignore
@@ -56,16 +59,7 @@ globproof check: examples/old.gitignore (gitignore, 5 rules)
 found 2 hazard(s) (0 shadowed, 1 unreachable_negation, 1 redundant)
 ```
 
-```bash
-cargo run --quiet -- check examples/new.gitignore
-```
-
-```text
-globproof check: examples/new.gitignore (gitignore, 5 rules)
-ok: no shadowed, unreachable, or redundant rules
-```
-
-### Prove behavioral equivalence (or get shortest counterexamples)
+4. Compare two versions of a rule file to see if your refactor changed anything:
 
 ```bash
 cargo run --quiet -- diff examples/old.gitignore examples/new.gitignore
@@ -83,42 +77,37 @@ witness: .bak
   B (examples/new.gitignore): ignored
 ```
 
-### CLI reference
+## Commands and options
+
+Build a fast local binary with `cargo build --release`, then run:
 
 ```text
 globproof check [--format auto|gitignore|dockerignore|codeowners] [--json] [--max-states N] <file>
 globproof diff  [--format auto|gitignore|dockerignore|codeowners] [--json] [--max-states N] <fileA> <fileB>
 ```
 
-Exit codes:
-- `0`: clean (`check`) or behaviorally equivalent (`diff`)
-- `1`: hazards detected (`check`) or behavioral difference found (`diff`)
-- `2`: invalid arguments, I/O error, or DFA state cap exceeded
+- `--format` is detected from the filename by default, or you can force `gitignore`, `dockerignore`, or `codeowners`.
+- `--json` outputs machine-readable results for CI scripts.
+- Exit codes: `0` means clean (or identical in `diff`), `1` means a bug or difference was found, `2` means bad arguments, a read error, or a pattern too huge for `--max-states`.
 
-## How it works
+## Under the hood (for the curious)
 
-1. **Format-accurate parsing (`src/glob.rs`)**: Handles `?`, `*`, `**`, `[abc]`/`[a-z]`/`[!a-z]`, escapes (`\#`, `\!`, `\ `), trailing unescaped spaces, leading/middle/trailing `/`, and per-format semantics:
-   - `.gitignore`: unanchored unless a non-trailing `/` appears; directory pruning is modeled as `F_ignored = F_raw U (D_raw / U)`, so `!negations` under an ignored parent directory are detected as unreachable.
-   - `.dockerignore`: root-anchored (`filepath.Clean` style); BuildKit permits re-including paths inside excluded directories.
-   - `CODEOWNERS`: last-match-wins over files; trailing `/` matches all descendants recursively while non-trailing-slash patterns like `docs/*` match direct paths only.
-2. **Automata engine (`src/automata.rs`)**: Partitions the byte alphabet into minimal equivalence classes, compiles each pattern via Thompson NFA -> subset construction -> Moore partition minimization, intersects with the valid-path universe `U = [^/]+('/'[^/]+)*`, and enforces a defensive state cap (default `4096`) against pathological globs.
-3. **Witness synthesis (`src/rules.rs`)**: Runs breadth-first search over the difference DFA (`L(A) \ L(B)` or dead-rule language) ordered by human-readable class representatives to emit a shortest concrete path.
+Most glob tools just test a list of existing files. `globproof` turns each glob pattern into a tiny state machine (a minimized DFA), combines the rules in order using the exact quirks of `.gitignore`, `.dockerignore`, or `CODEOWNERS`, and runs a shortest-path search to build a real counterexample path whenever a rule is dead or two files disagree.
 
-## Scope & limits
+## Limits
 
-- Operates on a single rule file at a time (does not merge nested `.gitignore` files across subdirectories or `.git/info/exclude`).
-- Path universe covers printable ASCII (`0x20..=0x7E`) plus any non-ASCII bytes explicitly present in the input patterns.
-- Pathological patterns that exceed `--max-states` abort cleanly with exit code `2` rather than exhausting memory.
+- Checks one rule file at a time. It does not merge nested `.gitignore` files across subfolders or `.git/info/exclude`.
+- Covers printable ASCII paths plus any non-ASCII characters written directly in your rules.
+- If a pathological pattern grows past `--max-states` (default `4096`), `globproof` stops cleanly with exit code `2` instead of eating your RAM.
 
-## Testing
+## Running the tests
 
 ```bash
 cargo test
-cargo clippy --all-targets -- -D warnings
 ```
 
-The integration suite (`tests/integration.rs`, 18 tests) includes an independent brute-force backtracking glob oracle that cross-checks DFA membership across pattern/path matrices and verifies that every synthesized witness from `check` and `diff` actually triggers the reported rule, unreachable negation, or divergence.
+All 18 tests include an independent brute-force glob matcher that cross-checks the state machine and verifies that every printed example path really triggers the bug it claims.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).
